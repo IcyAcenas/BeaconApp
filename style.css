@@ -1498,15 +1498,6 @@ body {
   cursor: pointer;
 }
 
-.visually-hidden-file-input {
-  position: fixed;
-  left: -9999px;
-  width: 1px;
-  height: 1px;
-  opacity: 0;
-  pointer-events: none;
-}
-
 .captured-photo-box {
   display: none;
   position: relative;

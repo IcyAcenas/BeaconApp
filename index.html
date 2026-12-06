@@ -187,7 +187,7 @@
                             <path d="M23 19a2 2 0 0 1-2 2H3a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h4l2-3h6l2 3h4a2 2 0 0 1 2 2z"/>
                             <circle cx="12" cy="13" r="4"/>
                         </svg>
-                        <span>Add Photo/Video</span>
+                        <span>Capture Verification Photo</span>
                     </button>
 
                     <div id="liveCameraBox" class="live-camera-box">
@@ -199,16 +199,14 @@
                     </div>
 
                     <div id="cameraFallbackBox" class="camera-fallback-box">
-                        <span id="cameraFallbackMsg">Live camera unavailable on this browser/device.</span>
-                        <button type="button" class="cam-fallback-btn" onclick="triggerFallbackPhotoPicker()">Take / Choose Photo</button>
+                        <span id="cameraFallbackMsg">A fresh photo from the camera is required for verification.</span>
+                        <button type="button" class="cam-fallback-btn" onclick="openLiveCamera()">Try Camera Again</button>
                     </div>
 
                     <div id="capturedPhotoBox" class="captured-photo-box">
                         <img id="hazardPhotoPreview" alt="Captured verification photo"/>
                         <button type="button" class="retake-photo-btn" onclick="retakeHazardPhoto()">Retake Photo</button>
                     </div>
-
-                    <input id="cameraOnlyFallbackInput" type="file" accept="image/*" capture="environment" class="visually-hidden-file-input"/>
                 </div>
 
                 <div class="report-card-group time-card-group">

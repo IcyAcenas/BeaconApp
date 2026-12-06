@@ -38,7 +38,6 @@ const liveCameraBox = document.getElementById('liveCameraBox');
 const cameraStreamVideo = document.getElementById('cameraStreamVideo');
 const capturedPhotoBox = document.getElementById('capturedPhotoBox');
 const hazardPhotoPreview = document.getElementById('hazardPhotoPreview');
-const cameraOnlyFallbackInput = document.getElementById('cameraOnlyFallbackInput');
 
 // Category Feed Sheet DOM elements
 const categoryFeedSheet = document.getElementById('categoryFeedSheet');
@@ -988,7 +987,7 @@ window.hazardData = hazardData;
 
 // Hazards that stop travel. Fires, floods and landslides block EVERY mode
 // (walking, biking, driving). Accidents are only passable on foot.
-const HAZARD_BLOCK_RADIUS_METERS = { fires: 200, flashfloods: 150, landslides: 150, accidents: 90 };
+const HAZARD_BLOCK_RADIUS_METERS = { fires: 150, flashfloods: 100, landslides: 100, accidents: 60 };
 const ROUTE_MODE_LABELS = { driving: 'driving', walking: 'walking', cycling: 'biking' };
 
 function hazardBlocksProfile(hazard, profile = routeState.profile) {
@@ -2340,12 +2339,6 @@ function hideLocationSuggestions() {
 const cameraFallbackBox = document.getElementById('cameraFallbackBox');
 const cameraFallbackMsg = document.getElementById('cameraFallbackMsg');
 
-function triggerFallbackPhotoPicker() {
-    if (!cameraOnlyFallbackInput) return;
-    cameraOnlyFallbackInput.value = '';
-    cameraOnlyFallbackInput.click();
-}
-
 function retakeHazardPhoto() {
     capturedPhotoDataUrl = '';
     capturedPhotoBox.classList.remove('active');
@@ -2360,11 +2353,10 @@ async function openLiveCamera() {
         openCameraBtn.style.display = 'none';
         if (cameraFallbackBox) {
             if (cameraFallbackMsg) {
-                cameraFallbackMsg.textContent = 'Live camera requires HTTPS or localhost. Tap below to use your camera or upload a photo:';
+                cameraFallbackMsg.textContent = 'Live camera access is unavailable. Allow camera permission or use a supported device to take a verification photo.';
             }
             cameraFallbackBox.classList.add('active');
         }
-        triggerFallbackPhotoPicker();
         return;
     }
 
@@ -2392,7 +2384,9 @@ async function openLiveCamera() {
         openCameraBtn.style.display = 'none';
         if (cameraFallbackBox) {
             if (cameraFallbackMsg) {
-                cameraFallbackMsg.textContent = 'Camera access was blocked or no webcam was detected.';
+                cameraFallbackMsg.textContent = err.name === 'NotAllowedError'
+                    ? 'Camera permission was denied. Allow camera access in your device settings, then try again.'
+                    : 'The camera could not be opened. Check camera permission and try again.';
             }
             cameraFallbackBox.classList.add('active');
         }
@@ -2444,17 +2438,6 @@ function showCapturedPhoto(dataUrl) {
     if (cameraFallbackBox) cameraFallbackBox.classList.remove('active');
     capturedPhotoBox.classList.add('active');
 }
-
-cameraOnlyFallbackInput.addEventListener('change', (e) => {
-    const file = e.target.files?.[0];
-    if (!file) return;
-    const reader = new FileReader();
-    reader.onload = (ev) => {
-        capturedPhotoDataUrl = ev.target.result;
-        showCapturedPhoto(capturedPhotoDataUrl);
-    };
-    reader.readAsDataURL(file);
-});
 
 // ================= PROFILE PANEL =================
 function openProfile() {

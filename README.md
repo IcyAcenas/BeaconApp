@@ -1,14 +1,24 @@
-# BeaconApp
+# Beacon
 
-Beacon is a road safety map with Google sign-in, profile settings, hazard reports, camera photos, and incident triage. Firebase Authentication keeps the signed-in session. Firestore stores account profiles and shared hazard reports; Firebase Storage stores profile and report photos. Reports, profile settings, sample hazard status, and response history are also cached in browser local storage for the signed-in account.
+Beacon is a road safety map for Cagayan de Oro. People can sign in, report hazards, and check routes around reported incidents. Approved responders and administrators can manage incident reports.
 
-## Firebase setup
+The app uses Firebase Authentication for accounts and Cloud Firestore for shared reports and profiles. It also keeps a local copy of some data on each device.
 
-The Firebase web app configuration is in `script.js`. In Firebase Console:
+## Reports, photos, and routes
 
-1. Enable Google, Phone, and Email/Password in **Authentication → Sign-in method**. For phone sign-in, allow the Philippines in the SMS region policy and set an SMS region policy that permits sending to your users.
-2. Add `localhost` and `icyacenas.github.io` (the GitHub Pages hostname) under **Authentication → Settings → Authorized domains**.
-3. Create a Cloud Firestore database and publish these rules. Admin records in `/admins/{uid}` are trusted only when added by a project owner in Firebase Console; client apps cannot create or edit them.
+- Reports need a new photo taken with the in-app camera. The form does not accept photos selected from Files or Gallery.
+- Report details and locations can be shared through Firestore. Photos need Firebase Storage, which requires the Blaze plan. On Spark, reports can still be shared, but their photos stay on the device.
+- Routes avoid active hazards within these distances: fires 150 m, floods 100 m, landslides 100 m, and accidents 60 m. A route may pass closer to a hazard when using these smaller buffers, so check the map and local conditions.
+
+## Set up Firebase
+
+The Firebase web app settings are in `script.js`. In Firebase Console:
+
+1. Open **Authentication > Sign-in method** and enable Google, Phone, and Email/Password. For phone sign-in, allow the Philippines in the SMS region policy.
+2. Under **Authentication > Settings > Authorized domains**, add `localhost` and `icyacenas.github.io`.
+3. Create a Cloud Firestore database. Open **Firestore Database > Rules** and publish the rules below.
+
+These rules let signed-in users read and create reports. Only approved responders and administrators can manage incidents. Admin records must be added by a Firebase project owner in the console.
 
 ```text
 rules_version = '2';
@@ -84,7 +94,11 @@ service cloud.firestore {
 }
 ```
 
-4. **Optional, and requires the Blaze plan:** create the Firebase Storage bucket and publish these rules:
+### Optional photo storage
+
+Firebase Storage requires the Blaze plan. The app can still share report details on Spark, but it cannot upload profile or report photos. Review Firebase's [Storage pricing FAQ](https://firebase.google.com/docs/storage/faqs-storage-changes-announced-sept-2024) before changing plans.
+
+If you enable Storage, create a bucket and publish these rules under **Storage > Rules**:
 
 ```text
 rules_version = '2';
@@ -102,64 +116,95 @@ service firebase.storage {
 }
 ```
 
-Only Firebase Console-designated admins can review responder requests or grant `responderApproved`. A responder role alone is not sufficient: the profile must also have `responderApproved: true`. Ordinary users can create profiles as regular users and submit a request, but cannot change either authorization field. The account deletion flow removes the profile and request, deletes the Firebase Authentication user, and anonymizes attribution on their shared reports.
+### Set up the first administrator
 
-To establish the first administrator, sign in once, copy the Firebase Authentication user UID from **Authentication → Users**, then create a document at `admins/{UID}` in **Firestore Data → Start collection** with `enabled: true`. The app reads that record to show admin tools; only the Firebase project owner can add, disable, or remove admins in the console. Legacy self-selected responder roles are not trusted unless `responderApproved` is also `true`, so those users can submit a fresh approval request.
+1. Sign in to Beacon once.
+2. In Firebase Console, open **Authentication > Users** and copy that account's UID.
+3. In **Firestore Database > Data**, create a document in the `admins` collection. Use the UID as the document ID and add a Boolean field named `enabled` with the value `true`.
 
-Account deletion requires a recent sign-in. Google users reauthenticate in a popup, and email/password users re-enter their password. Phone users may need to sign out and sign back in immediately before retrying deletion. Admin accounts must first be disabled/removed from `/admins` by the Firebase project owner.
+Only the project owner can add or remove admin records. An account must also have `responderApproved: true` to get responder access. A responder request can be sent from Settings and reviewed in **Admin Dashboard > Review Responder Requests**.
 
-This workflow uses the Firebase client SDK and Security Rules; it does not add a Cloud Functions requirement. However, Firebase Storage now requires the Blaze pricing plan, including for default buckets. Since the app stores report and profile photos in Storage, photo uploads and related cleanup will fail while the project remains on Spark. See [Firebase's Storage pricing FAQ](https://firebase.google.com/docs/storage/faqs-storage-changes-announced-sept-2024). Because account deletion spans Firebase Auth, Firestore, and Storage, it is not one atomic transaction: if Auth rejects deletion after cloud cleanup, the app restores the profile where possible, but reports may already be anonymized.
+### Accounts and shared reports
 
-**Publish these rules in Firebase Console → Firestore Database → Rules and Storage → Rules**; updating this README alone does not change the live Firebase project.
+Users can sign in with Google, phone, or email and password. Phone numbers must include the country code, for example `+639123456789`. Firebase Phone Auth does not work on localhost. Use the deployed site or set up Firebase test phone numbers.
 
-The app listens to the shared `hazardReports` collection in real time. Reports created by any signed-in account should appear in other signed-in accounts once the Firestore read rule above is published.
+All users who need to see the same reports must sign in to the same Firebase project. Once Firestore rules are published, reports should appear for other signed-in users.
 
-The sign-in screen offers Google, phone number, and email/password. Email users can log in or create a Firebase account. Phone numbers must include the country code (E.164 format, such as `+639123456789`); Firebase verifies the number by SMS and reCAPTCHA. Firebase Phone Auth does not support localhost as the app domain, so test it on the deployed authorized domain or configure Firebase test phone numbers for development. Enable Google, Phone, and Email/Password in Firebase Authentication before using these options.
+Deleting an account requires a recent sign-in. Google users sign in again in a popup. Email users enter their password again. Phone users may need to sign out and back in first. Disable or remove administrator access in Firestore before deleting an admin account.
 
-## Run locally
+Account deletion removes the user's profile and responder request, deletes their Firebase Authentication account, and removes their name from shared reports. Firebase Auth, Firestore, and Storage are separate services, so deletion is not one transaction. If a step fails, some cleanup may already have happened.
 
-Serve this folder with VS Code Live Server or `python3 -m http.server 8000`. Do not open `index.html` as a `file://` page. Local hosting is fine: the app still uses the shared Firebase Authentication, Firestore, and Storage project. Add `localhost` to Firebase Authentication's authorized domains.
+**Publishing these rules in Firebase Console changes the live app. Editing this README does not.**
 
-To test approvals, sign in to a designated admin account in one browser profile and a different regular account in a private window or another browser. The regular account can submit **Request Responder Access** in Settings. The admin opens **Admin Dashboard → Review Responder Requests** and approves it; the requester receives responder access without changing their role locally. Verify that a regular account cannot update its own `role` or `responderApproved` fields in Firestore.
+## Run the web app locally
 
-To test account deletion, use a throwaway non-admin account. Delete it from **Settings** and complete any reauthentication prompt. Then create/sign in with the same provider again (for email/password, choose **Create an account**). Firebase creates a fresh Authentication identity and Beacon starts it as a regular account; the old shared reports remain with anonymous attribution.
+Use VS Code Live Server or run this command from the project folder:
 
-## Build as a Cordova app (Android and iOS)
+```sh
+python3 -m http.server 8000
+```
 
-The web app remains in the repository root. `npm run prepare:cordova` copies the app files into the generated `www/` folder and adds Cordova's native bridge scripts; generated native/build files are ignored by Git.
+Open the address shown by the server, usually `http://localhost:8000`. Do not open `index.html` directly as a `file://` page. Add `localhost` to Firebase's authorized domains.
 
-### One-time setup
+## Build the Android app
 
-1. Install Node.js 20.17 or newer. Android builds also need Android Studio's SDK and **JDK 17**. iOS builds require macOS with the full Xcode application installed and selected in `xcode-select`; Command Line Tools alone are not enough.
-2. In Firebase Console, add two native apps to project `beacon-a6424`, both using the app ID `com.icyacenas.beaconapp`:
-   - Android: download `google-services.json` into the repository root.
-   - iOS: download `GoogleService-Info.plist` into the repository root.
-   Keep both files out of source control; `.gitignore` already excludes them.
-3. In **Authentication → Sign-in method**, enable Google and Phone. In Google provider setup, copy the **Web client ID** (or find the OAuth client with `client_type: 3` in `google-services.json`). Copy `cordova-auth-config.example.js` to `cordova-auth-config.js` and replace the placeholder with that Web client ID. This client ID is public app configuration, not a private key.
-4. For Android Google sign-in, add the app's signing SHA-1 fingerprint in Firebase project settings. For local debug builds, Android Studio's Gradle signing report can show the debug SHA-1.
-5. Install the project packages and add both native platforms. The setup command checks that both Firebase app config files and the Google Web client ID match before adding platforms:
+The web app files are in the project root. The build script copies them into the generated `www/` folder. Cordova creates the Android project in `platforms/android/`. These generated folders are ignored by Git.
 
-   ```sh
-   npm install
-   npm run cordova:platforms
-   ```
+### First-time setup
+
+You need Node.js 20.17 or newer, Android Studio with the Android SDK, JDK 17, and Gradle available on your command line.
+
+In Firebase Console, add an Android app with this package name:
+
+```text
+com.icyacenas.beaconapp
+```
+
+Download its `google-services.json` into the project folder. The config check also expects an iOS Firebase app with the same app ID and its `GoogleService-Info.plist`, even if you only plan to build Android. Add that iOS app in Firebase Console and place the file in the project folder too. You do not need Xcode unless you plan to build the iOS app. Keep both files out of Git. The `.gitignore` file excludes them.
+
+For Google sign-in:
+
+1. Enable Google under **Authentication > Sign-in method**.
+2. Copy the Web client ID from Google provider settings or from the OAuth client with `client_type: 3` in `google-services.json`.
+3. Copy `cordova-auth-config.example.js` to `cordova-auth-config.js` and set the Web client ID there.
+4. Add your Android signing SHA-1 in Firebase project settings. For a debug build, Android Studio can show it in the Gradle signing report.
+
+Install the packages and add the Cordova platforms:
+
+```sh
+npm install
+npm run cordova:platforms
+```
 
 ### Build and run
 
+To build the Android app:
+
 ```sh
 npm run build:android
+```
+
+To build and run it on a connected phone or emulator:
+
+```sh
 npm run run:android
 ```
+
+You can also open `platforms/android/` in Android Studio and press **Run**. Allow Beacon to use the camera and location when prompted. Turn on Location on the phone to use the current-location feature.
+
+The debug APK is created here:
+
+```text
+platforms/android/app/build/outputs/apk/debug/app-debug.apk
+```
+
+Google sign-in uses the native Firebase plugin in the Android app. Phone sign-in also uses the native plugin. Email and password sign-in and Firestore data use the Firebase web SDK.
+
+### Optional iOS build
+
+Building for iOS requires a Mac with Xcode installed. After setting up the iOS Firebase app and downloading `GoogleService-Info.plist`, run:
 
 ```sh
 npm run build:ios
 npm run run:ios
 ```
-
-Android can run on an emulator or connected device. iOS requires Xcode and can run in its simulator; installing on a physical iPhone or publishing to the App Store additionally requires Apple signing/provisioning.
-
-On Android, allow Beacon's location permission when prompted and make sure Location is enabled on the phone to use Current Location.
-
-Google sign-in uses the native Firebase auth plugin in Cordova and passes its Google ID token to the Firebase web SDK used by Beacon. Phone sign-in uses native SMS verification and then completes sign-in with that same web SDK. Email/password and shared Firestore data continue to use the existing Firebase web SDK. In a normal browser, the existing popup/reCAPTCHA flows remain in use.
-
-Firebase Storage is a separate billing limitation: Firebase currently requires the Blaze plan to access Storage buckets. The project may remain on Spark for Authentication and Firestore, but report/profile photo uploads will not work there. Moving to Cordova does not remove that requirement.
