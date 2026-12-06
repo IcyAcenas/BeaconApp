@@ -74,30 +74,33 @@ const DEFAULT_PROFILE_ICON_URI = 'data:image/svg+xml;charset=UTF-8,' + encodeURI
 `);
 
 const userProfile = {
-   uid: '',
+    uid: '',
     name: '',
     role: 'regular',
     email: '',
     area: 'Cagayan de Oro City',
     avatarUrl: '',
+    isAdmin: false,
+    responderRequestStatus: '',
     signedIn: false
 };
 
 const FIREBASE_CONFIG = {
-    apiKey: 'AIzaSyCR8BE6AqdhvwtwiCjymPFpJTIhqjgH_Xo',
-    authDomain: 'beaconapp-91c14.firebaseapp.com',
-    projectId: 'beaconapp-91c14',
-    storageBucket: 'beaconapp-91c14.firebasestorage.app',
-    messagingSenderId: '31295353440',
-    appId: '1:31295353440:web:112da096e26fd837684905',
-    measurementId: 'G-E11EM4J0W7'
+    apiKey: 'AIzaSyBoNX6gsIj6nlh38a6Yi_4sshhPVggJyzs',
+    authDomain: 'beacon-a6424.firebaseapp.com',
+    projectId: 'beacon-a6424',
+    storageBucket: 'beacon-a6424.firebasestorage.app',
+    messagingSenderId: '508949687935',
+    appId: '1:508949687935:web:e98999f7f4ef027306594a'
 };
 
 let firebaseClient = null;
 let firebaseUser = null;
-let roleSetupPending = false;
 let stopHazardReportsListener = null;
+let stopUserProfileListener = null;
+let stopResponderRequestListener = null;
 let phoneConfirmationResult = null;
+let phoneVerificationId = '';
 let recaptchaVerifier = null;
 let emailAuthMode = 'login';
 const AUTH_CACHE_PREFIX = 'beacon.account.';
@@ -135,12 +138,43 @@ function persistProfileToCloud() {
             userProfile.avatarUrl = avatarUrl;
         }
         const profile = {
-            uid: firebaseUser.uid, name: userProfile.name, role: userProfile.role,
+            uid: firebaseUser.uid, name: userProfile.name,
             email: userProfile.email, area: userProfile.area, photoURL: avatarUrl,
             updatedAt: firebaseClient.dbSdk.serverTimestamp()
         };
         await firebaseClient.dbSdk.setDoc(firebaseClient.dbSdk.doc(firebaseClient.db, 'users', firebaseUser.uid), profile, { merge: true });
     })().catch((error) => console.error('Could not sync Beacon profile:', error));
+}
+
+function isCordovaRuntime() {
+    return Boolean(window.cordova);
+}
+
+function getNativeAuthPlugin() {
+    if (!window.FirebasexAuth) {
+        throw new Error('Native Firebase Authentication is unavailable. Rebuild the Cordova app after installing its plugins.');
+    }
+    return window.FirebasexAuth;
+}
+
+function getGoogleWebClientId() {
+    const clientId = window.BEACON_GOOGLE_WEB_CLIENT_ID;
+    if (!clientId) {
+        throw new Error('Set BEACON_GOOGLE_WEB_CLIENT_ID in cordova-auth-config.js before using Google sign-in in the mobile app.');
+    }
+    return clientId;
+}
+
+function authenticateWithNativeGoogle() {
+    const nativeAuth = getNativeAuthPlugin();
+    return new Promise((resolve, reject) => {
+        nativeAuth.authenticateUserWithGoogle(
+            getGoogleWebClientId(),
+            resolve,
+            reject,
+            { useCredentialManager: true }
+        );
+    });
 }
 
 async function signInWithGoogle() {
@@ -150,8 +184,18 @@ async function signInWithGoogle() {
         if (!firebaseClient) throw new Error('Firebase is still connecting. Please try again.');
         if (button) button.disabled = true;
         if (message) { message.classList.remove('error'); message.textContent = 'Opening Google sign-in…'; }
-        await firebaseClient.authSdk.signInWithPopup(firebaseClient.auth, firebaseClient.provider);
+        if (isCordovaRuntime()) {
+            const nativeCredential = await authenticateWithNativeGoogle();
+            if (!nativeCredential?.idToken) {
+                throw new Error('Google sign-in did not return an ID token. Check the Firebase mobile app setup.');
+            }
+            const credential = firebaseClient.authSdk.GoogleAuthProvider.credential(nativeCredential.idToken);
+            await firebaseClient.authSdk.signInWithCredential(firebaseClient.auth, credential);
+        } else {
+            await firebaseClient.authSdk.signInWithPopup(firebaseClient.auth, firebaseClient.provider);
+        }
     } catch (error) {
+        console.error('Google sign-in failed:', error);
         if (button) button.disabled = false;
         if (message) {
             message.classList.add('error');
@@ -233,14 +277,30 @@ async function sendPhoneVerificationCode() {
         button.disabled = true;
         message.classList.remove('error');
         message.textContent = 'Sending a verification code…';
-        if (!recaptchaVerifier) {
-            recaptchaVerifier = new firebaseClient.authSdk.RecaptchaVerifier(
-                firebaseClient.auth, 'sendPhoneCode', { size: 'invisible' }
+        if (isCordovaRuntime()) {
+            const nativeAuth = getNativeAuthPlugin();
+            const verification = await new Promise((resolve, reject) => {
+                nativeAuth.verifyPhoneNumber(
+                    resolve,
+                    reject,
+                    phoneNumber,
+                    { requireSmsValidation: true }
+                );
+            });
+            phoneVerificationId = verification?.verificationId || '';
+            if (!phoneVerificationId) {
+                throw new Error('Native phone verification did not return a verification ID. Request a new code and try again.');
+            }
+        } else {
+            if (!recaptchaVerifier) {
+                recaptchaVerifier = new firebaseClient.authSdk.RecaptchaVerifier(
+                    firebaseClient.auth, 'sendPhoneCode', { size: 'invisible' }
+                );
+            }
+            phoneConfirmationResult = await firebaseClient.authSdk.signInWithPhoneNumber(
+                firebaseClient.auth, phoneNumber, recaptchaVerifier
             );
         }
-        phoneConfirmationResult = await firebaseClient.authSdk.signInWithPhoneNumber(
-            firebaseClient.auth, phoneNumber, recaptchaVerifier
-        );
         document.getElementById('phoneNumberStep').hidden = true;
         document.getElementById('phoneVerificationStep').hidden = false;
         message.textContent = `Verification code sent to ${phoneNumber}.`;
@@ -257,7 +317,7 @@ async function sendPhoneVerificationCode() {
 async function verifyPhoneCode() {
     const code = document.getElementById('phoneVerificationCode').value.trim();
     const message = document.getElementById('authMessage');
-    if (!phoneConfirmationResult) {
+    if (isCordovaRuntime() ? !phoneVerificationId : !phoneConfirmationResult) {
         message.classList.add('error');
         message.textContent = 'Request a verification code first.';
         return;
@@ -270,7 +330,13 @@ async function verifyPhoneCode() {
     try {
         message.classList.remove('error');
         message.textContent = 'Verifying your number…';
-        await phoneConfirmationResult.confirm(code);
+        if (isCordovaRuntime()) {
+            const credential = firebaseClient.authSdk.PhoneAuthProvider.credential(phoneVerificationId, code);
+            await firebaseClient.authSdk.signInWithCredential(firebaseClient.auth, credential);
+            phoneVerificationId = '';
+        } else {
+            await phoneConfirmationResult.confirm(code);
+        }
         phoneConfirmationResult = null;
     } catch (error) {
         message.classList.add('error');
@@ -280,6 +346,7 @@ async function verifyPhoneCode() {
 
 function resetPhoneSignIn() {
     phoneConfirmationResult = null;
+    phoneVerificationId = '';
     recaptchaVerifier?.clear();
     recaptchaVerifier = null;
     document.getElementById('phoneNumberStep').hidden = false;
@@ -313,7 +380,9 @@ function describeAuthError(error) {
         'auth/too-many-requests': 'Too many attempts. Wait a while before trying again.',
         'auth/quota-exceeded': 'Firebase SMS quota has been reached. Try again later or check the project plan.'
     };
-    return messages[error.code] || error.message || 'Sign-in failed. Please try again.';
+    const code = error && typeof error === 'object' ? error.code : '';
+    const detail = typeof error === 'string' ? error : error?.message;
+    return messages[code] || detail || 'Sign-in failed. Please try again.';
 }
 
 async function initializeFirebase() {
@@ -338,14 +407,18 @@ async function initializeFirebase() {
             if (!user) {
                 stopHazardReportsListener?.();
                 stopHazardReportsListener = null;
+                stopUserProfileListener?.();
+                stopUserProfileListener = null;
+                stopResponderRequestListener?.();
+                stopResponderRequestListener = null;
             }
             firebaseUser = user;
             if (!user) {
-                roleSetupPending = false;
-                document.getElementById('roleSetupOverlay')?.remove();
                 userProfile.signedIn = false;
                 userProfile.uid = '';
                 userProfile.role = 'regular';
+                userProfile.isAdmin = false;
+                userProfile.responderRequestStatus = '';
                 document.getElementById('googleSignIn').disabled = false;
                 document.getElementById('emailAuthSubmit').disabled = false;
                 document.getElementById('sendPhoneCode').disabled = false;
@@ -366,6 +439,10 @@ async function initializeFirebase() {
                 renderProfilePanel();
                 return;
             }
+            stopUserProfileListener?.();
+            stopUserProfileListener = null;
+            stopResponderRequestListener?.();
+            stopResponderRequestListener = null;
             userProfile.uid = user.uid;
             userProfile.signedIn = true;
             userProfile.name = user.displayName || user.email || 'Beacon member';
@@ -374,31 +451,71 @@ async function initializeFirebase() {
             document.getElementById('authGate').hidden = true;
             try {
                 const profileRef = dbSdk.doc(db, 'users', user.uid);
-                const profileSnapshot = await dbSdk.getDoc(profileRef);
+                const adminRef = dbSdk.doc(db, 'admins', user.uid);
+                const requestRef = dbSdk.doc(db, 'responderRequests', user.uid);
+                const [profileSnapshot, adminSnapshot, requestSnapshot] = await Promise.all([
+                    dbSdk.getDoc(profileRef),
+                    dbSdk.getDoc(adminRef),
+                    dbSdk.getDoc(requestRef)
+                ]);
+                userProfile.isAdmin = adminSnapshot.exists() && adminSnapshot.data().enabled === true;
+                userProfile.responderRequestStatus = requestSnapshot.exists()
+                    ? requestSnapshot.data().status || ''
+                    : '';
                 if (profileSnapshot.exists()) {
                     const profile = profileSnapshot.data();
                     userProfile.name = profile.name || userProfile.name;
-                    userProfile.role = profile.role === 'responder' ? 'responder' : 'regular';
                     userProfile.email = profile.email || userProfile.email;
                     userProfile.area = profile.area || 'Cagayan de Oro City';
                     userProfile.avatarUrl = profile.photoURL || userProfile.avatarUrl;
-                    await loadAccountData();
-                    finishAuthenticatedSession();
+                    userProfile.role = profile.role === 'responder' && profile.responderApproved === true
+                        ? 'responder'
+                        : 'regular';
                 } else {
-                    // A Google identity without a Beacon profile is a first-time Beacon signup.
-                    // Ask for the account type before creating the Firestore profile.
                     userProfile.role = 'regular';
-                    showRoleSetup();
+                    await dbSdk.setDoc(profileRef, {
+                        uid: user.uid,
+                        name: userProfile.name,
+                        role: 'regular',
+                        responderApproved: false,
+                        email: userProfile.email,
+                        area: userProfile.area,
+                        photoURL: userProfile.avatarUrl,
+                        updatedAt: dbSdk.serverTimestamp()
+                    });
                 }
+                await loadAccountData();
+                finishAuthenticatedSession();
+                stopUserProfileListener?.();
+                stopUserProfileListener = dbSdk.onSnapshot(profileRef, (snapshot) => {
+                    if (!snapshot.exists() || firebaseUser?.uid !== user.uid) return;
+                    const profile = snapshot.data();
+                    const role = profile.role === 'responder' && profile.responderApproved === true
+                        ? 'responder'
+                        : 'regular';
+                    if (userProfile.role !== role) {
+                        userProfile.role = role;
+                        if (role === 'responder') userProfile.responderRequestStatus = 'approved';
+                        finishAuthenticatedSession();
+                    }
+                }, (error) => console.error('Could not monitor Beacon account permissions:', error));
+                stopResponderRequestListener = dbSdk.onSnapshot(requestRef, (snapshot) => {
+                    if (firebaseUser?.uid !== user.uid) return;
+                    userProfile.responderRequestStatus = snapshot.exists()
+                        ? snapshot.data().status || ''
+                        : '';
+                    renderSettingsPanel();
+                }, (error) => console.error('Could not monitor responder request status:', error));
             } catch (error) {
                 console.warn('Firestore could not be reached; restoring this account from browser storage:', error);
                 loadLocalAccountData();
-                // Without a verified Firestore profile, fail closed to regular-user access.
                 userProfile.role = 'regular';
+                userProfile.isAdmin = false;
+                userProfile.responderRequestStatus = '';
                 finishAuthenticatedSession();
                 if (message) {
                     message.classList.add('error');
-                    message.textContent = 'Could not verify your Beacon account type. Reconnect and sign in again.';
+                    message.textContent = 'Could not verify your Beacon account permissions. Reconnect and sign in again.';
                 }
             }
         });
@@ -411,71 +528,8 @@ async function initializeFirebase() {
     }
 }
 
-function showRoleSetup() {
-    roleSetupPending = true;
-    document.getElementById('roleSetupOverlay')?.remove();
-    const overlay = document.createElement('div');
-    overlay.id = 'roleSetupOverlay';
-    overlay.className = 'role-setup-overlay';
-    overlay.innerHTML = `
-        <section class="role-setup-card" role="dialog" aria-modal="true" aria-labelledby="roleSetupTitle">
-            <p class="auth-eyebrow">WELCOME TO BEACON</p>
-            <h2 id="roleSetupTitle">Choose your account type</h2>
-            <p>Choose how you will use Beacon. This choice will be saved to your account.</p>
-            <button type="button" class="role-choice-btn" data-role="regular">
-                <strong>Regular User</strong><span>Report hazards, view incident updates, and use safety features.</span>
-            </button>
-            <button type="button" class="role-choice-btn responder-choice" data-role="responder">
-                <strong>Emergency Responder</strong><span>Access the Admin Dashboard, manage the incident queue, and remove incidents.</span>
-            </button>
-            <p class="role-setup-note">You can’t change this choice later from Settings.</p>
-        </section>`;
-    overlay.addEventListener('click', async (event) => {
-        const choice = event.target.closest('[data-role]');
-        if (!choice || !overlay.contains(choice) || !roleSetupPending) return;
-        overlay.querySelectorAll('button').forEach((button) => { button.disabled = true; });
-        await completeRoleSetup(choice.dataset.role);
-    });
-    document.body.appendChild(overlay);
-}
-
-async function completeRoleSetup(role) {
-    if (!roleSetupPending || !firebaseUser || !firebaseClient) return;
-    userProfile.role = role === 'responder' ? 'responder' : 'regular';
-    let profileSaved = false;
-    try {
-        const profile = {
-            uid: firebaseUser.uid, name: userProfile.name, role: userProfile.role,
-            email: userProfile.email, area: userProfile.area, photoURL: userProfile.avatarUrl,
-            updatedAt: firebaseClient.dbSdk.serverTimestamp()
-        };
-        await firebaseClient.dbSdk.setDoc(
-            firebaseClient.dbSdk.doc(firebaseClient.db, 'users', firebaseUser.uid), profile, { merge: true }
-        );
-        profileSaved = true;
-        saveLocalAppData();
-        try { await loadAccountData(); }
-        catch (dataError) { console.warn('Account type saved, but incident data could not be refreshed:', dataError); }
-        roleSetupPending = false;
-        document.getElementById('roleSetupOverlay')?.remove();
-        finishAuthenticatedSession();
-    } catch (error) {
-        console.error('Could not save the selected Beacon account type:', error);
-        if (profileSaved) {
-            roleSetupPending = false;
-            document.getElementById('roleSetupOverlay')?.remove();
-            finishAuthenticatedSession();
-            return;
-        }
-        userProfile.role = 'regular';
-        const note = document.querySelector('#roleSetupOverlay .role-setup-note');
-        if (note) note.textContent = 'Your choice could not be saved. Check your connection and try again.';
-        document.querySelectorAll('#roleSetupOverlay button').forEach((button) => { button.disabled = false; });
-    }
-}
-
 function finishAuthenticatedSession() {
-    if (userProfile.role !== 'responder') {
+    if (!hasResponderAccess()) {
         document.getElementById('adminDashboardPanel')?.classList.remove('active');
     }
     saveLocalAppData();
@@ -484,6 +538,7 @@ function finishAuthenticatedSession() {
     renderHazardMarkers();
     renderExpandedFeed();
     renderProfilePanel();
+    renderSettingsPanel();
     const message = document.getElementById('authMessage');
     if (message) message.textContent = '';
 }
@@ -552,7 +607,7 @@ async function loadAccountData() {
         }
     }
     for (const hazard of defaultHazards) {
-        if (hazard.status === 'resolved' && !snapshot.docs.some((item) => item.id === hazard.id)) {
+        if (hasResponderAccess() && hazard.status === 'resolved' && !snapshot.docs.some((item) => item.id === hazard.id)) {
             try { await saveHazardReport(hazard, true); }
             catch (error) { console.warn(`Could not sync sample status ${hazard.id}:`, error); }
         }
@@ -930,7 +985,12 @@ function getHazardAvoidRadiusMeters(hazard) {
 }
 
 function getRoleLabel(role) {
+    if (userProfile.isAdmin) return 'Administrator';
     return role === 'responder' ? 'Emergency Responder' : 'Regular User';
+}
+
+function hasResponderAccess() {
+    return userProfile.isAdmin || userProfile.role === 'responder';
 }
 
 function getUserInitial() {
@@ -2431,7 +2491,7 @@ function renderProfilePanel() {
             <div class="profile-actions">
                 <button type="button" onclick="openResponseHistory()">Response History</button>
                 <button type="button" onclick="openSettings()">Settings</button>
-                ${userProfile.role === 'responder' ? '<button type="button" onclick="openAdminDashboard()">Admin Dashboard</button>' : ''}
+                ${hasResponderAccess() ? '<button type="button" onclick="openAdminDashboard()">Admin Dashboard</button>' : ''}
             </div>
         </div>
     `;
@@ -2475,7 +2535,17 @@ function renderSettingsPanel() {
     const panel = document.getElementById('settingsPanel');
     if (!panel) return;
 
-    const roleBadgeClass = userProfile.role === 'responder' ? 'blue' : 'green';
+    const roleBadgeClass = userProfile.isAdmin || userProfile.role === 'responder' ? 'blue' : 'green';
+    const responderRequestPanel = userProfile.isAdmin
+        ? '<p class="account-access-status">Administrator access is enabled.</p>'
+        : userProfile.role === 'responder'
+            ? '<p class="account-access-status">Responder access is approved.</p>'
+        : userProfile.responderRequestStatus === 'pending'
+            ? '<p class="account-access-status">Your responder access request is waiting for admin approval.</p>'
+            : `${userProfile.responderRequestStatus === 'rejected' ? '<p class="account-access-status">Your previous request was not approved. You can submit another request.</p>' : ''}
+                <button type="button" class="settings-role-btn" onclick="requestResponderAccess()">
+                    Request Responder Access
+                </button>`;
 
     panel.innerHTML = `
         <div class="settings-panel-inner">
@@ -2550,6 +2620,17 @@ function renderSettingsPanel() {
                     <button type="button" class="settings-edit-btn" onclick="toggleEditSettings(true)">Edit Profile</button>
                     <button type="button" class="settings-signout-btn" onclick="signOutUser()">Sign Out</button>
                 </div>
+                <div class="settings-access-request">
+                    <h4>Responder access</h4>
+                    ${responderRequestPanel}
+                </div>
+                <div class="settings-delete-account">
+                    <h4>Delete account</h4>
+                    <p>This permanently deletes your Beacon sign-in and profile. Your shared reports stay available with your name and account attribution removed.</p>
+                    <button type="button" class="settings-delete-btn" onclick="deleteAccount()" ${userProfile.isAdmin ? 'disabled' : ''}>
+                        ${userProfile.isAdmin ? 'Remove administrator access first' : 'Delete Account'}
+                    </button>
+                </div>
             `}
         </div>
     `;
@@ -2589,6 +2670,200 @@ function removeProfilePhoto() {
 function toggleEditSettings(editing) {
     isEditingSettings = editing;
     renderSettingsPanel();
+}
+
+async function requestResponderAccess() {
+    if (!userProfile.signedIn || !firebaseUser || !firebaseClient || hasResponderAccess()) return;
+    const requestRef = firebaseClient.dbSdk.doc(firebaseClient.db, 'responderRequests', firebaseUser.uid);
+    try {
+        const existing = await firebaseClient.dbSdk.getDoc(requestRef);
+        const existingStatus = existing.exists() ? existing.data().status : '';
+        if (existingStatus === 'pending') {
+            userProfile.responderRequestStatus = 'pending';
+            renderSettingsPanel();
+            return;
+        }
+        if (existingStatus === 'approved') {
+            userProfile.responderRequestStatus = 'approved';
+            renderSettingsPanel();
+            return;
+        }
+        const request = {
+            status: 'pending',
+            createdAt: firebaseClient.dbSdk.serverTimestamp()
+        };
+        if (existing.exists()) {
+            await firebaseClient.dbSdk.updateDoc(requestRef, request);
+        } else {
+            await firebaseClient.dbSdk.setDoc(requestRef, request);
+        }
+        userProfile.responderRequestStatus = 'pending';
+        renderSettingsPanel();
+        showToast('Responder access request sent to an administrator.', 'success');
+    } catch (error) {
+        console.error('Could not submit responder access request:', error);
+        showToast('Your request could not be sent. Check your connection and try again.', 'warning');
+    }
+}
+
+async function deleteAccount() {
+    if (!firebaseUser || !firebaseClient || userProfile.isAdmin) {
+        if (userProfile.isAdmin) {
+            window.alert('Remove this account from the Firebase admins collection before deleting it.');
+        }
+        return;
+    }
+    const confirmed = window.confirm(
+        'Delete this Beacon account permanently? Your submitted hazard reports will remain, but your name and account attribution will be removed.'
+    );
+    if (!confirmed) return;
+
+    const account = firebaseUser;
+    const uid = account.uid;
+    const { authSdk, dbSdk, storageSdk, db, storage } = firebaseClient;
+    let profileData = null;
+    let requestData = null;
+    let ownedReports = [];
+    let avatarBytes = null;
+    let avatarWasDeleted = false;
+    const deleteButton = document.querySelector('.settings-delete-btn');
+    const profileRef = dbSdk.doc(db, 'users', uid);
+    const requestRef = dbSdk.doc(db, 'responderRequests', uid);
+    const avatarRef = storageSdk.ref(storage, `profilePhotos/${uid}/avatar`);
+
+    try {
+        const providers = account.providerData.map((provider) => provider.providerId);
+        if (providers.includes('google.com')) {
+            if (isCordovaRuntime()) {
+                const nativeCredential = await authenticateWithNativeGoogle();
+                if (!nativeCredential?.idToken) {
+                    throw new Error('Google reauthentication did not return an ID token.');
+                }
+                const credential = authSdk.GoogleAuthProvider.credential(nativeCredential.idToken);
+                await authSdk.reauthenticateWithCredential(account, credential);
+            } else {
+                await authSdk.reauthenticateWithPopup(account, firebaseClient.provider);
+            }
+        } else if (providers.includes('password')) {
+            const password = window.prompt('Enter your password to confirm account deletion.');
+            if (!password) return;
+            const credential = authSdk.EmailAuthProvider.credential(account.email, password);
+            await authSdk.reauthenticateWithCredential(account, credential);
+        }
+        if (deleteButton) {
+            deleteButton.disabled = true;
+            deleteButton.textContent = 'Deleting account…';
+        }
+
+        const [profileSnapshot, requestSnapshot, reportSnapshot] = await Promise.all([
+            dbSdk.getDoc(profileRef),
+            dbSdk.getDoc(requestRef),
+            dbSdk.getDocs(dbSdk.collection(db, 'hazardReports'))
+        ]);
+        profileData = profileSnapshot.exists() ? profileSnapshot.data() : null;
+        requestData = requestSnapshot.exists() ? requestSnapshot.data() : null;
+        ownedReports = reportSnapshot.docs
+            .filter((report) => report.data().reporterUid === uid)
+            .map((report) => report.id);
+
+        if (profileData?.photoURL?.includes('firebasestorage.googleapis.com')) {
+            try {
+                avatarBytes = await storageSdk.getBytes(avatarRef);
+            } catch (error) {
+                if (error.code !== 'storage/object-not-found') throw error;
+            }
+        }
+
+        for (let offset = 0; offset < ownedReports.length; offset += 400) {
+            const batch = dbSdk.writeBatch(db);
+            ownedReports.slice(offset, offset + 400).forEach((reportId) => {
+                batch.update(dbSdk.doc(db, 'hazardReports', reportId), {
+                    reporterUid: '',
+                    reporterName: 'Community Member',
+                    reporterAvatar: ''
+                });
+            });
+            await batch.commit();
+        }
+
+        const cleanupBatch = dbSdk.writeBatch(db);
+        if (profileSnapshot.exists()) cleanupBatch.delete(profileRef);
+        if (requestSnapshot.exists()) cleanupBatch.delete(requestRef);
+        await cleanupBatch.commit();
+
+        if (avatarBytes) {
+            await storageSdk.deleteObject(avatarRef);
+            avatarWasDeleted = true;
+        }
+        await authSdk.deleteUser(account);
+
+        ownedReports.forEach((reportId) => {
+            const report = hazardReports.find((item) => String(item.id) === String(reportId));
+            if (report) {
+                report.reporterUid = '';
+                report.reporterName = 'Community Member';
+                report.reporterAvatar = '';
+            }
+        });
+        try {
+            for (const key of Object.keys(localStorage)) {
+                if (key.startsWith(`${AUTH_CACHE_PREFIX}${uid}.`)) {
+                    localStorage.removeItem(key);
+                    continue;
+                }
+                if (key.startsWith(AUTH_CACHE_PREFIX) && key.endsWith('.reports')) {
+                    try {
+                        const cachedReports = JSON.parse(localStorage.getItem(key) || '[]');
+                        if (!Array.isArray(cachedReports)) continue;
+                        cachedReports.forEach((report) => {
+                            if (report.reporterUid === uid) {
+                                report.reporterUid = '';
+                                report.reporterName = 'Community Member';
+                                report.reporterAvatar = '';
+                            }
+                        });
+                        localStorage.setItem(key, JSON.stringify(cachedReports));
+                    } catch (error) {
+                        console.warn(`Could not anonymize report cache ${key}:`, error);
+                    }
+                }
+            }
+        } catch (error) {
+            console.warn('Beacon account data was deleted, but this browser cache could not be cleared:', error);
+        }
+        window.alert('Your Beacon account was deleted. You can sign in again to create a fresh account.');
+    } catch (error) {
+        console.error('Could not delete the Beacon account:', error);
+        if (deleteButton) {
+            deleteButton.disabled = false;
+            deleteButton.textContent = 'Delete Account';
+        }
+        let rollbackFailed = false;
+        try {
+            const currentProfile = await dbSdk.getDoc(profileRef);
+            if (profileData && !currentProfile.exists()) {
+                await dbSdk.setDoc(profileRef, {
+                    ...profileData,
+                    role: 'regular',
+                    responderApproved: false
+                });
+            }
+            const currentRequest = await dbSdk.getDoc(requestRef);
+            if (requestData?.status === 'pending' && !currentRequest.exists()) {
+                await dbSdk.setDoc(requestRef, requestData);
+            }
+            if (avatarWasDeleted && avatarBytes) await storageSdk.uploadBytes(avatarRef, avatarBytes);
+        } catch (rollbackError) {
+            rollbackFailed = true;
+            console.error('Could not fully restore account data after deletion failed:', rollbackError);
+        }
+        const recentLoginRequired = error.code === 'auth/requires-recent-login';
+        window.alert(rollbackFailed
+            ? 'Account deletion failed and some data could not be restored. Your reports may already be anonymized. Contact the Beacon administrator.'
+            : recentLoginRequired
+                ? 'Firebase requires a recent sign-in. Your profile was restored as a regular user; sign in again and retry.'
+                : 'Account deletion failed. Your sign-in remains active; your reports may already be anonymized. Please try again.');
+    }
 }
 
 async function saveSettingsProfile(event) {
@@ -2716,8 +2991,8 @@ function closeResponseHistory(returnToProfile = false) {
 
 // ================= ADMIN DASHBOARD PANEL =================
 function openAdminDashboard() {
-    if (!userProfile.signedIn || userProfile.role !== 'responder') {
-        window.alert('The Admin Dashboard is available to Emergency Responder accounts only.');
+    if (!userProfile.signedIn || !hasResponderAccess()) {
+        window.alert('The Admin Dashboard is available to approved responders and administrators only.');
         return;
     }
     closeProfile();
@@ -2747,11 +3022,37 @@ function openAdminDashboard() {
                 </div>
 
                 <div class="admin-incident-list"></div>
+                ${userProfile.isAdmin ? `
+                    <button class="admin-request-toggle" type="button" data-action="toggle-responder-requests" aria-expanded="false">
+                        Review Responder Requests
+                    </button>
+                    <section class="admin-access-requests" hidden aria-label="Responder access requests">
+                        <h4>Responder Access Requests</h4>
+                        <div class="admin-request-list"></div>
+                    </section>
+                ` : ''}
             </div>
         `;
         document.body.appendChild(panel);
 
         panel.addEventListener('click', (event) => {
+            const requestToggle = event.target.closest('[data-action="toggle-responder-requests"]');
+            if (requestToggle && panel.contains(requestToggle) && userProfile.isAdmin) {
+                const requestsSection = panel.querySelector('.admin-access-requests');
+                const isOpening = requestsSection.hidden;
+                requestsSection.hidden = !isOpening;
+                requestToggle.setAttribute('aria-expanded', String(isOpening));
+                if (isOpening) renderResponderRequests();
+                return;
+            }
+
+            const reviewButton = event.target.closest('[data-request-decision]');
+            if (reviewButton && panel.contains(reviewButton)) {
+                reviewButton.disabled = true;
+                reviewResponderRequest(reviewButton.dataset.requestUid, reviewButton.dataset.requestDecision);
+                return;
+            }
+
             const chip = event.target.closest('.filter-chip');
             if (chip && panel.contains(chip)) {
                 panel.querySelectorAll('.filter-chip').forEach((item) => item.classList.toggle('active', item === chip));
@@ -2783,6 +3084,80 @@ function openAdminDashboard() {
 
     renderAdminIncidentList();
     panel.classList.add('active');
+}
+
+async function renderResponderRequests() {
+    const list = document.querySelector('#adminDashboardPanel .admin-request-list');
+    if (!list || !userProfile.isAdmin || !firebaseClient) return;
+    list.textContent = 'Loading requests…';
+    try {
+        const snapshot = await firebaseClient.dbSdk.getDocs(
+            firebaseClient.dbSdk.collection(firebaseClient.db, 'responderRequests')
+        );
+        const pending = snapshot.docs.filter((request) => request.data().status === 'pending');
+        list.replaceChildren();
+        if (pending.length === 0) {
+            list.textContent = 'There are no pending responder requests.';
+            return;
+        }
+        for (const request of pending) {
+            const profileSnapshot = await firebaseClient.dbSdk.getDoc(
+                firebaseClient.dbSdk.doc(firebaseClient.db, 'users', request.id)
+            );
+            const profile = profileSnapshot.exists() ? profileSnapshot.data() : {};
+            const item = document.createElement('article');
+            item.className = 'admin-request-item';
+            const identity = document.createElement('div');
+            const name = document.createElement('strong');
+            name.textContent = profile.name || 'Beacon member';
+            const email = document.createElement('p');
+            email.textContent = profile.email || 'No email address on profile';
+            identity.append(name, email);
+            const actions = document.createElement('div');
+            actions.className = 'admin-request-actions';
+            for (const [decision, label] of [['approved', 'Approve'], ['rejected', 'Reject']]) {
+                const button = document.createElement('button');
+                button.type = 'button';
+                button.dataset.requestDecision = decision;
+                button.dataset.requestUid = request.id;
+                button.textContent = label;
+                actions.appendChild(button);
+            }
+            item.append(identity, actions);
+            list.appendChild(item);
+        }
+    } catch (error) {
+        console.error('Could not load responder access requests:', error);
+        list.textContent = 'Requests could not be loaded. Check Firestore rules and try again.';
+    }
+}
+
+async function reviewResponderRequest(uid, decision) {
+    if (!userProfile.isAdmin || !firebaseUser || !firebaseClient || !uid || !['approved', 'rejected'].includes(decision)) return;
+    try {
+        const { dbSdk, db } = firebaseClient;
+        const batch = dbSdk.writeBatch(db);
+        const requestRef = dbSdk.doc(db, 'responderRequests', uid);
+        batch.update(requestRef, {
+            status: decision,
+            reviewedAt: dbSdk.serverTimestamp(),
+            reviewedBy: firebaseUser.uid
+        });
+        if (decision === 'approved') {
+            batch.update(dbSdk.doc(db, 'users', uid), {
+                role: 'responder',
+                responderApproved: true,
+                updatedAt: dbSdk.serverTimestamp()
+            });
+        }
+        await batch.commit();
+        showToast(decision === 'approved' ? 'Responder access approved.' : 'Responder request rejected.', 'success');
+        renderResponderRequests();
+    } catch (error) {
+        console.error('Could not review responder access request:', error);
+        showToast('The request could not be updated. Check Firestore rules and try again.', 'warning');
+        renderResponderRequests();
+    }
 }
 
 function renderAdminIncidentList() {
@@ -2831,7 +3206,7 @@ function renderAdminIncidentList() {
         button.textContent = isResolved ? 'Undo' : 'Mark as Resolved';
 
         item.append(main, button);
-        if (userProfile.signedIn && userProfile.role === 'responder') {
+        if (userProfile.signedIn && hasResponderAccess()) {
             const removeButton = document.createElement('button');
             removeButton.className = 'resolve-btn remove-incident-btn';
             removeButton.type = 'button';
@@ -2847,8 +3222,8 @@ function renderAdminIncidentList() {
 }
 
 function removeHazardFromFeeds(hazardId) {
-    if (!userProfile.signedIn || userProfile.role !== 'responder') {
-        window.alert('Only signed-in responder accounts can remove incidents.');
+    if (!userProfile.signedIn || !hasResponderAccess()) {
+        window.alert('Only approved responders and administrators can remove incidents.');
         return;
     }
     const target = findHazardRecord(hazardId);
@@ -2877,6 +3252,7 @@ function findHazardRecord(hazardId) {
 }
 
 function resolveIncidentById(hazardId) {
+    if (!hasResponderAccess()) return;
     const target = findHazardRecord(hazardId);
     if (!target || target.status === 'resolved') return;
 
@@ -2907,6 +3283,7 @@ function resolveIncidentById(hazardId) {
 }
 
 function undoResolveIncidentById(hazardId) {
+    if (!hasResponderAccess()) return;
     const target = findHazardRecord(hazardId);
     if (!target || target.status !== 'resolved') return;
 
@@ -3332,4 +3709,8 @@ setDefaultImages();
 updateCategoryCards();
 renderHazardMarkers();
 filterHazards();
-initializeFirebase();
+if (isCordovaRuntime()) {
+    document.addEventListener('deviceready', initializeFirebase, { once: true });
+} else {
+    initializeFirebase();
+}

@@ -1,0 +1,45 @@
+{
+  "name": "beacon-app",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Beacon road safety app for web, Android, and iOS",
+  "scripts": {
+    "prepare:cordova": "node scripts/prepare-cordova.mjs",
+    "check:cordova-config": "node scripts/check-cordova-config.mjs",
+    "cordova:platforms": "npm run check:cordova-config && cordova platform add android@15.1.0 && cordova platform add ios@8.2.0",
+    "build:android": "npm run check:cordova-config && npm run prepare:cordova && cordova build android",
+    "build:ios": "npm run check:cordova-config && npm run prepare:cordova && cordova build ios",
+    "run:android": "npm run check:cordova-config && npm run prepare:cordova && cordova run android",
+    "run:ios": "npm run check:cordova-config && npm run prepare:cordova && cordova run ios"
+  },
+  "devDependencies": {
+    "cordova": "13.0.0",
+    "cordova-android": "^15.1.0",
+    "cordova-plugin-firebasex-auth": "2.0.3",
+    "cordova-plugin-firebasex-core": "^2.0.3"
+  },
+  "cordova": {
+    "platforms": [
+      "android",
+      "ios"
+    ],
+    "plugins": {
+      "cordova-plugin-firebasex-core": {
+        "ANDROID_FIREBASE_CONFIG_FILEPATH": "google-services.json",
+        "IOS_FIREBASE_CONFIG_FILEPATH": "GoogleService-Info.plist",
+        "ANDROID_FIREBASE_CORE_VERSION": "21.1.1",
+        "ANDROID_FIREBASE_INSTALLATIONS_VERSION": "19.1.0",
+        "ANDROID_GSON_VERSION": "2.14.0"
+      },
+      "cordova-plugin-firebasex-auth": {
+        "SETUP_RECAPTCHA_VERIFICATION": "false",
+        "IOS_ENABLE_APPLE_SIGNIN": "false",
+        "IOS_GOOGLE_SIGNIN_VERSION": "9.1.0",
+        "ANDROID_FIREBASE_AUTH_VERSION": "24.1.0",
+        "ANDROID_PLAY_SERVICES_AUTH_VERSION": "21.6.0",
+        "ANDROID_CREDENTIALS_VERSION": "1.6.0",
+        "ANDROID_GOOGLEID_VERSION": "1.2.0"
+      }
+    }
+  }
+}

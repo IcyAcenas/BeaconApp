@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<widget xmlns="http://www.w3.org/ns/widgets"
+    xmlns:cdv="http://cordova.apache.org/ns/1.0"
+    id="com.icyacenas.beaconapp"
+    version="1.0.0">
+    <name>Beacon</name>
+    <description>Community road safety map with shared incident reports.</description>
+    <content src="index.html" />
+    <access origin="https://*" />
+    <allow-intent href="https://*" />
+    <allow-intent href="http://*" />
+    <preference name="AndroidXEnabled" value="true" />
+    <preference name="Orientation" value="default" />
+    <plugin name="cordova-plugin-firebasex-core" spec="2.0.3">
+        <variable name="ANDROID_FIREBASE_CONFIG_FILEPATH" value="google-services.json" />
+        <variable name="IOS_FIREBASE_CONFIG_FILEPATH" value="GoogleService-Info.plist" />
+    </plugin>
+    <plugin name="cordova-plugin-firebasex-auth" spec="2.0.3" />
+</widget>

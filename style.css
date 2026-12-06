@@ -2097,6 +2097,58 @@ body {
   background: rgba(229, 57, 53, 0.18);
 }
 
+.settings-access-request,
+.settings-delete-account {
+  margin-top: 18px;
+  padding: 14px;
+  border: 1px solid rgba(18, 38, 30, 0.12);
+  border-radius: 12px;
+  background: #fff;
+}
+
+.settings-access-request h4,
+.settings-delete-account h4 {
+  margin-bottom: 8px;
+  color: #12261E;
+}
+
+.account-access-status,
+.settings-delete-account p {
+  color: #657267;
+  font-size: 0.8rem;
+  line-height: 1.5;
+}
+
+.settings-delete-btn {
+  margin-top: 12px;
+  padding: 10px 12px;
+  border: 1px solid rgba(183, 28, 28, 0.35);
+  border-radius: 10px;
+  color: #b71c1c;
+  background: rgba(229, 57, 53, 0.08);
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.settings-delete-btn:disabled {
+  opacity: 0.65;
+  cursor: not-allowed;
+}
+
+.settings-role-btn {
+  display: block;
+  width: 100%;
+  margin-top: 10px;
+  border: 1px solid rgba(18, 38, 30, 0.18);
+  background: #fff;
+  color: #12261E;
+  border-radius: 12px;
+  padding: 12px;
+  font-size: 0.85rem;
+  font-weight: 700;
+  cursor: pointer;
+}
+
 .settings-edit-form {
   display: flex;
   flex-direction: column;
@@ -2418,55 +2470,75 @@ body {
   }
 }
 
-/* ================= FIRST-SIGN-IN ACCOUNT TYPE SELECTION ================= */
-.role-setup-overlay {
-  position: fixed;
-  inset: 0;
-  z-index: 6000;
-  display: grid;
-  place-items: center;
-  padding: 22px;
-  overflow-y: auto;
-  background: rgba(8, 18, 13, .88);
-  backdrop-filter: blur(8px);
-}
-.role-setup-card {
-  width: min(100%, 470px);
-  padding: 30px;
-  border: 1px solid rgba(246, 243, 233, .18);
-  border-radius: 22px;
+.admin-request-toggle {
+  margin-top: 18px;
+  padding: 10px 14px;
+  border: 1px solid rgba(18, 38, 30, 0.2);
+  border-radius: 10px;
   color: #12261E;
-  background: #F6F3E9;
-  box-shadow: 0 24px 70px rgba(0, 0, 0, .4);
-}
-.role-setup-card h2 { margin-top: 8px; font-size: 25px; }
-.role-setup-card > p:not(.auth-eyebrow):not(.role-setup-note) {
-  margin: 10px 0 20px;
-  color: #657267;
-  font-size: 13px;
-  line-height: 1.55;
-}
-.role-choice-btn {
-  display: flex;
-  flex-direction: column;
-  gap: 6px;
-  width: 100%;
-  margin-top: 11px;
-  padding: 17px;
-  border: 1px solid #D8DDD1;
-  border-radius: 13px;
-  color: #26372D;
   background: #fff;
-  text-align: left;
+  font-weight: 700;
   cursor: pointer;
 }
-.role-choice-btn:hover { border-color: #527B5C; background: #F4F8F2; }
-.role-choice-btn:disabled { opacity: .65; cursor: wait; }
-.role-choice-btn strong { font-size: 15px; }
-.role-choice-btn span { color: #657267; font-size: 12px; line-height: 1.45; }
-.role-choice-btn.responder-choice { border-color: #A9BDAA; }
-.role-setup-note { margin-top: 17px; color: #657267; font-size: 11px; line-height: 1.45; }
-@media (max-width: 480px) {
-  .role-setup-card { padding: 23px; }
-  .role-setup-card h2 { font-size: 22px; }
+
+.admin-access-requests {
+  margin-top: 14px;
+}
+
+.admin-access-requests[hidden] {
+  display: none;
+}
+
+.admin-access-requests h4 {
+  margin-bottom: 10px;
+}
+
+.admin-request-list {
+  display: grid;
+  gap: 10px;
+}
+
+.admin-request-item {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 12px;
+  border: 1px solid rgba(18, 38, 30, 0.12);
+  border-radius: 10px;
+  background: #fff;
+}
+
+.admin-request-item p {
+  margin-top: 3px;
+  color: #657267;
+  font-size: 0.78rem;
+}
+
+.admin-request-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.admin-request-actions button {
+  padding: 8px 10px;
+  border: 1px solid rgba(18, 38, 30, 0.18);
+  border-radius: 8px;
+  background: #f6f3e9;
+  color: #12261E;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.admin-request-actions button:disabled {
+  opacity: 0.6;
+  cursor: wait;
+}
+
+@media (max-width: 560px) {
+  .admin-request-item {
+    align-items: flex-start;
+    flex-direction: column;
+  }
 }
