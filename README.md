@@ -14,7 +14,7 @@ The app uses Firebase Authentication for accounts and Cloud Firestore for shared
 
 The Firebase web app settings are in `script.js`. In Firebase Console:
 
-1. Open **Authentication > Sign-in method** and enable Google, Phone, and Email/Password. For phone sign-in, allow the Philippines in the SMS region policy.
+1. Open **Authentication > Sign-in method** and enable Google and Email/Password. Beacon does not offer phone number sign-in. You can also turn off the Phone provider here if you no longer want SMS sign-in enabled in Firebase.
 2. Under **Authentication > Settings > Authorized domains**, add `localhost` and `icyacenas.github.io`.
 3. Create a Cloud Firestore database. Open **Firestore Database > Rules** and publish the rules below.
 
@@ -126,11 +126,11 @@ Only the project owner can add or remove admin records. An account must also hav
 
 ### Accounts and shared reports
 
-Users can sign in with Google, phone, or email and password. Phone numbers must include the country code, for example `+639123456789`. Firebase Phone Auth does not work on localhost. Use the deployed site or set up Firebase test phone numbers.
+Users can sign in with Google or email and password. Existing phone-only accounts will not be able to sign in through Beacon, so plan a migration first if anyone uses one.
 
 All users who need to see the same reports must sign in to the same Firebase project. Once Firestore rules are published, reports should appear for other signed-in users.
 
-Deleting an account requires a recent sign-in. Google users sign in again in a popup. Email users enter their password again. Phone users may need to sign out and back in first. Disable or remove administrator access in Firestore before deleting an admin account.
+Deleting an account requires a recent sign-in. Google users sign in again in a popup. Email users enter their password again. Disable or remove administrator access in Firestore before deleting an admin account.
 
 Account deletion removes the user's profile and responder request, deletes their Firebase Authentication account, and removes their name from shared reports. Firebase Auth, Firestore, and Storage are separate services, so deletion is not one transaction. If a step fails, some cleanup may already have happened.
 
@@ -190,7 +190,7 @@ To build and run it on a connected phone or emulator:
 npm run run:android
 ```
 
-You can also open `platforms/android/` in Android Studio and press **Run**. Allow Beacon to use the camera and location when prompted. Turn on Location on the phone to use the current-location feature.
+You can also open `platforms/android/` in Android Studio and press **Run**. On Android, Beacon opens the phone's camera app to take a new report photo. Allow camera access if the phone asks. Turn on Location and allow Beacon to use location for the current-location feature.
 
 The debug APK is created here:
 
@@ -198,7 +198,9 @@ The debug APK is created here:
 platforms/android/app/build/outputs/apk/debug/app-debug.apk
 ```
 
-Google sign-in uses the native Firebase plugin in the Android app. Phone sign-in also uses the native plugin. Email and password sign-in and Firestore data use the Firebase web SDK.
+Google sign-in uses the native Firebase plugin in the Android app. Email and password sign-in and Firestore data use the Firebase web SDK.
+
+On a laptop, open the site over HTTPS or from `localhost` to use the camera. If you previously blocked camera access, allow it in the browser's site settings and reload the page.
 
 ### Optional iOS build
 

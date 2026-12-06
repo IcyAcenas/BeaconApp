@@ -42,10 +42,14 @@
       },
       "cordova-plugin-geolocation": {
         "GPS_REQUIRED": "true"
+      },
+      "cordova-plugin-camera": {
+        "ANDROIDX_CORE_VERSION": "1.6.+"
       }
     }
   },
   "dependencies": {
+    "cordova-plugin-camera": "8.0.0",
     "cordova-plugin-geolocation": "5.0.0"
   }
 }

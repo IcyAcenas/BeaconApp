@@ -19,4 +19,10 @@
     <plugin name="cordova-plugin-geolocation" spec="5.0.0">
         <variable name="GPS_REQUIRED" value="true" />
     </plugin>
+    <plugin name="cordova-plugin-camera" spec="8.0.0" />
+    <platform name="ios">
+        <edit-config file="*-Info.plist" mode="merge" target="NSCameraUsageDescription">
+            <string>Beacon uses the camera to take a new photo for hazard reports.</string>
+        </edit-config>
+    </platform>
 </widget>

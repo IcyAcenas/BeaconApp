@@ -15,17 +15,9 @@
 .auth-provider-button { width: 100%; min-height: 46px; border: 1px solid #D8DDD1; border-radius: 10px; color: #26372D; background: #fff; font: inherit; font-size: 13px; font-weight: 750; cursor: pointer; transition: background .16s ease, border-color .16s ease, transform .16s ease; }
 .auth-provider-button:hover { border-color: #B9C7B6; background: #FAFBF8; transform: translateY(-1px); }
 .auth-provider-button:disabled { cursor: wait; opacity: .65; transform: none; }
-.auth-provider-button:focus-visible, .phone-action-button:focus-visible, .phone-back-button:focus-visible { outline: 3px solid #D2AF37; outline-offset: 2px; }
+.auth-provider-button:focus-visible { outline: 3px solid #D2AF37; outline-offset: 2px; }
 .google-g { margin-right: 8px; color: #4285F4; font-size: 17px; font-weight: 900; }
-.phone-button > span { margin-right: 8px; color: #315D43; font-size: 17px; font-weight: 800; }
 .email-at { display: inline-block; min-width: 18px; margin-right: 8px; color: #315D43; font-size: 17px; font-weight: 800; }
-.phone-signin-panel { margin-top: 15px; padding: 14px; border: 1px solid #D8DDD1; border-radius: 12px; background: #F0F1E8; }
-.phone-signin-panel[hidden] { display: none; }
-.phone-signin-panel label { display: block; margin-bottom: 7px; color: #35483C; font-size: 12px; font-weight: 700; }
-.phone-signin-panel input { width: 100%; min-height: 42px; padding: 10px 12px; border: 1px solid #D8DDD1; border-radius: 8px; color: #12261E; background: #fff; font: inherit; font-size: 14px; }
-.phone-action-button, .phone-back-button { display: block; width: 100%; min-height: 41px; margin-top: 9px; border-radius: 8px; font: inherit; font-size: 12px; font-weight: 700; cursor: pointer; }
-.phone-action-button { border: 0; color: #F6F3E9; background: #254F3B; }
-.phone-back-button { border: 1px solid #D8DDD1; color: #35483C; background: #fff; }
 .email-signin-panel { margin-top: 15px; padding: 14px; border: 1px solid #D8DDD1; border-radius: 12px; background: #F0F1E8; }
 .email-signin-panel[hidden] { display: none; }
 .email-signin-panel label { display: block; margin: 0 0 7px; color: #35483C; font-size: 12px; font-weight: 700; }

@@ -98,9 +98,6 @@ let firebaseUser = null;
 let stopHazardReportsListener = null;
 let stopUserProfileListener = null;
 let stopResponderRequestListener = null;
-let phoneConfirmationResult = null;
-let phoneVerificationId = '';
-let recaptchaVerifier = null;
 let emailAuthMode = 'login';
 const AUTH_CACHE_PREFIX = 'beacon.account.';
 
@@ -203,17 +200,7 @@ async function signInWithGoogle() {
     }
 }
 
-function openPhoneSignIn() {
-    const panel = document.getElementById('phoneSignInPanel');
-    document.getElementById('emailSignInPanel').hidden = true;
-    panel.hidden = false;
-    document.getElementById('authMessage').textContent = '';
-    document.getElementById('authMessage').classList.remove('error');
-    document.getElementById('phoneNumberInput').focus();
-}
-
 function openEmailSignIn() {
-    document.getElementById('phoneSignInPanel').hidden = true;
     document.getElementById('emailSignInPanel').hidden = false;
     document.getElementById('authMessage').textContent = '';
     document.getElementById('authMessage').classList.remove('error');
@@ -260,103 +247,6 @@ async function handleEmailAuthSubmit(event) {
     }
 }
 
-async function sendPhoneVerificationCode() {
-    const button = document.getElementById('sendPhoneCode');
-    const message = document.getElementById('authMessage');
-    const input = document.getElementById('phoneNumberInput');
-    const phoneNumber = input.value.replace(/[\s()-]/g, '');
-    if (!/^\+[1-9]\d{7,14}$/.test(phoneNumber)) {
-        message.classList.add('error');
-        message.textContent = 'Enter a valid phone number with country code, for example +639123456789.';
-        input.focus();
-        return;
-    }
-    try {
-        if (!firebaseClient) throw new Error('Firebase is still connecting. Please try again.');
-        button.disabled = true;
-        message.classList.remove('error');
-        message.textContent = 'Sending a verification code…';
-        if (isCordovaRuntime()) {
-            const nativeAuth = getNativeAuthPlugin();
-            const verification = await new Promise((resolve, reject) => {
-                nativeAuth.verifyPhoneNumber(
-                    resolve,
-                    reject,
-                    phoneNumber,
-                    { requireSmsValidation: true }
-                );
-            });
-            phoneVerificationId = verification?.verificationId || '';
-            if (!phoneVerificationId) {
-                throw new Error('Native phone verification did not return a verification ID. Request a new code and try again.');
-            }
-        } else {
-            if (!recaptchaVerifier) {
-                recaptchaVerifier = new firebaseClient.authSdk.RecaptchaVerifier(
-                    firebaseClient.auth, 'sendPhoneCode', { size: 'invisible' }
-                );
-            }
-            phoneConfirmationResult = await firebaseClient.authSdk.signInWithPhoneNumber(
-                firebaseClient.auth, phoneNumber, recaptchaVerifier
-            );
-        }
-        document.getElementById('phoneNumberStep').hidden = true;
-        document.getElementById('phoneVerificationStep').hidden = false;
-        message.textContent = `Verification code sent to ${phoneNumber}.`;
-        document.getElementById('phoneVerificationCode').focus();
-    } catch (error) {
-        recaptchaVerifier?.clear();
-        recaptchaVerifier = null;
-        button.disabled = false;
-        message.classList.add('error');
-        message.textContent = describeAuthError(error);
-    }
-}
-
-async function verifyPhoneCode() {
-    const code = document.getElementById('phoneVerificationCode').value.trim();
-    const message = document.getElementById('authMessage');
-    if (isCordovaRuntime() ? !phoneVerificationId : !phoneConfirmationResult) {
-        message.classList.add('error');
-        message.textContent = 'Request a verification code first.';
-        return;
-    }
-    if (!/^\d{6}$/.test(code)) {
-        message.classList.add('error');
-        message.textContent = 'Enter the 6-digit verification code.';
-        return;
-    }
-    try {
-        message.classList.remove('error');
-        message.textContent = 'Verifying your number…';
-        if (isCordovaRuntime()) {
-            const credential = firebaseClient.authSdk.PhoneAuthProvider.credential(phoneVerificationId, code);
-            await firebaseClient.authSdk.signInWithCredential(firebaseClient.auth, credential);
-            phoneVerificationId = '';
-        } else {
-            await phoneConfirmationResult.confirm(code);
-        }
-        phoneConfirmationResult = null;
-    } catch (error) {
-        message.classList.add('error');
-        message.textContent = describeAuthError(error);
-    }
-}
-
-function resetPhoneSignIn() {
-    phoneConfirmationResult = null;
-    phoneVerificationId = '';
-    recaptchaVerifier?.clear();
-    recaptchaVerifier = null;
-    document.getElementById('phoneNumberStep').hidden = false;
-    document.getElementById('phoneVerificationStep').hidden = true;
-    document.getElementById('phoneVerificationCode').value = '';
-    document.getElementById('sendPhoneCode').disabled = false;
-    const message = document.getElementById('authMessage');
-    message.classList.remove('error');
-    message.textContent = '';
-}
-
 function describeAuthError(error) {
     const messages = {
         'auth/unauthorized-domain': 'Add this app domain to Firebase Authentication authorized domains.',
@@ -370,14 +260,7 @@ function describeAuthError(error) {
         'auth/email-already-in-use': 'An account already uses that email. Log in instead.',
         'auth/weak-password': 'Choose a password with at least 6 characters.',
         'auth/operation-not-allowed': 'Enable this sign-in provider in Firebase Authentication settings.',
-        'auth/invalid-phone-number': 'That phone number is not valid. Include the country code, such as +63.',
-        'auth/missing-phone-number': 'Enter a phone number with its country code.',
-        'auth/invalid-verification-code': 'That code is incorrect. Check the SMS and try again.',
-        'auth/code-expired': 'That code has expired. Request a new verification code.',
-        'auth/captcha-check-failed': 'Phone verification could not complete. Refresh and try again.',
-        'auth/invalid-app-credential': 'Phone verification could not validate this app. Check the authorized domain and reCAPTCHA settings.',
-        'auth/too-many-requests': 'Too many attempts. Wait a while before trying again.',
-        'auth/quota-exceeded': 'Firebase SMS quota has been reached. Try again later or check the project plan.'
+        'auth/too-many-requests': 'Too many attempts. Wait a while before trying again.'
     };
     const code = error && typeof error === 'object' ? error.code : '';
     const detail = typeof error === 'string' ? error : error?.message;
@@ -420,17 +303,12 @@ async function initializeFirebase() {
                 userProfile.responderRequestStatus = '';
                 document.getElementById('googleSignIn').disabled = false;
                 document.getElementById('emailAuthSubmit').disabled = false;
-                document.getElementById('sendPhoneCode').disabled = false;
-                document.getElementById('phoneSignInPanel').hidden = true;
                 document.getElementById('emailSignInPanel').hidden = true;
                 emailAuthMode = 'login';
                 document.getElementById('emailAuthSubmit').textContent = 'Log in';
                 document.getElementById('emailAuthPassword').autocomplete = 'current-password';
                 document.getElementById('emailModePrompt').textContent = 'New to Beacon?';
                 document.getElementById('emailModeToggle').textContent = 'Create an account';
-                phoneConfirmationResult = null;
-                recaptchaVerifier?.clear();
-                recaptchaVerifier = null;
                 document.getElementById('adminDashboardPanel')?.classList.remove('active');
                 document.getElementById('authGate').hidden = false;
                 if (message) { message.classList.remove('error'); message.textContent = 'Sign in to continue.'; }
@@ -1315,7 +1193,7 @@ function toggleSheet() {
     setSheetState(state === 'collapsed' ? 'default' : state === 'default' ? 'expanded' : 'default');
 }
 
-// Lets phone users pull the drawer all the way down to see the whole map.
+// Lets mobile users pull the drawer all the way down to see the whole map.
 function toggleSheetCollapsed(event) {
     if (event) event.stopPropagation();
     setSheetState(getSheetState() === 'collapsed' ? 'default' : 'collapsed');
@@ -2346,17 +2224,59 @@ function retakeHazardPhoto() {
     openLiveCamera();
 }
 
+function showCameraFallback(message) {
+    openCameraBtn.style.display = 'none';
+    cameraFallbackMsg.textContent = message;
+    cameraFallbackBox.classList.add('active');
+}
+
+function openNativeCamera() {
+    if (!navigator.camera?.getPicture || !window.Camera) {
+        showCameraFallback('The phone camera is not ready. Close and reopen Beacon, then try again.');
+        return;
+    }
+
+    openCameraBtn.style.display = 'none';
+    navigator.camera.getPicture(
+        (imageData) => {
+            capturedPhotoDataUrl = imageData.startsWith('data:')
+                ? imageData
+                : `data:image/jpeg;base64,${imageData}`;
+            showCapturedPhoto(capturedPhotoDataUrl);
+        },
+        (error) => {
+            if (String(error).toLowerCase().includes('cancel')) {
+                openCameraBtn.style.display = 'flex';
+                return;
+            }
+            console.warn('Native camera capture failed:', error);
+            showCameraFallback('The camera could not open. Check camera access in Android Settings, then try again.');
+        },
+        {
+            quality: 85,
+            destinationType: window.Camera.DestinationType.DATA_URL,
+            sourceType: window.Camera.PictureSourceType.CAMERA,
+            encodingType: window.Camera.EncodingType.JPEG,
+            cameraDirection: window.Camera.Direction.BACK,
+            correctOrientation: true,
+            allowEdit: false,
+            saveToPhotoAlbum: false
+        }
+    );
+}
+
 async function openLiveCamera() {
     stopLiveCamera();
 
+    if (isCordovaRuntime()) {
+        openNativeCamera();
+        return;
+    }
+
     if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
-        openCameraBtn.style.display = 'none';
-        if (cameraFallbackBox) {
-            if (cameraFallbackMsg) {
-                cameraFallbackMsg.textContent = 'Live camera access is unavailable. Allow camera permission or use a supported device to take a verification photo.';
-            }
-            cameraFallbackBox.classList.add('active');
-        }
+        showCameraFallback(window.isSecureContext
+            ? 'This browser does not support camera access. Use a current browser with camera permission enabled.'
+            : 'Browser camera access needs HTTPS or localhost. Open the app on its secure site or from a local web server.');
         return;
     }
 
@@ -2366,7 +2286,10 @@ async function openLiveCamera() {
                 video: { facingMode: { ideal: 'environment' } },
                 audio: false
             });
-        } catch {
+        } catch (error) {
+            if (error.name === 'NotAllowedError' || error.name === 'SecurityError') {
+                throw error;
+            }
             activeCameraStream = await navigator.mediaDevices.getUserMedia({
                 video: true,
                 audio: false
@@ -2381,15 +2304,9 @@ async function openLiveCamera() {
         liveCameraBox.classList.add('active');
     } catch (err) {
         console.warn('Live WebRTC camera unavailable:', err);
-        openCameraBtn.style.display = 'none';
-        if (cameraFallbackBox) {
-            if (cameraFallbackMsg) {
-                cameraFallbackMsg.textContent = err.name === 'NotAllowedError'
-                    ? 'Camera permission was denied. Allow camera access in your device settings, then try again.'
-                    : 'The camera could not be opened. Check camera permission and try again.';
-            }
-            cameraFallbackBox.classList.add('active');
-        }
+        showCameraFallback(err.name === 'NotAllowedError' || err.name === 'SecurityError'
+            ? 'Camera access is blocked for this site. Allow Camera in your browser site settings, then reload the page. The site must use HTTPS or localhost.'
+            : 'The camera could not be opened. Check browser camera permission and make sure no other app is using it.');
     }
 }
 
