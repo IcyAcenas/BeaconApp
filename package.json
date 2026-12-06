@@ -39,7 +39,13 @@
         "ANDROID_PLAY_SERVICES_AUTH_VERSION": "21.6.0",
         "ANDROID_CREDENTIALS_VERSION": "1.6.0",
         "ANDROID_GOOGLEID_VERSION": "1.2.0"
+      },
+      "cordova-plugin-geolocation": {
+        "GPS_REQUIRED": "true"
       }
     }
+  },
+  "dependencies": {
+    "cordova-plugin-geolocation": "5.0.0"
   }
 }

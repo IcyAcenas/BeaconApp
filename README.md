@@ -158,6 +158,8 @@ npm run run:ios
 
 Android can run on an emulator or connected device. iOS requires Xcode and can run in its simulator; installing on a physical iPhone or publishing to the App Store additionally requires Apple signing/provisioning.
 
+On Android, allow Beacon's location permission when prompted and make sure Location is enabled on the phone to use Current Location.
+
 Google sign-in uses the native Firebase auth plugin in Cordova and passes its Google ID token to the Firebase web SDK used by Beacon. Phone sign-in uses native SMS verification and then completes sign-in with that same web SDK. Email/password and shared Firestore data continue to use the existing Firebase web SDK. In a normal browser, the existing popup/reCAPTCHA flows remain in use.
 
 Firebase Storage is a separate billing limitation: Firebase currently requires the Blaze plan to access Storage buckets. The project may remain on Spark for Authentication and Firestore, but report/profile photo uploads will not work there. Moving to Cordova does not remove that requirement.

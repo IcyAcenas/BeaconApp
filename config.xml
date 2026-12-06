@@ -16,4 +16,7 @@
         <variable name="IOS_FIREBASE_CONFIG_FILEPATH" value="GoogleService-Info.plist" />
     </plugin>
     <plugin name="cordova-plugin-firebasex-auth" spec="2.0.3" />
+    <plugin name="cordova-plugin-geolocation" spec="5.0.0">
+        <variable name="GPS_REQUIRED" value="true" />
+    </plugin>
 </widget>

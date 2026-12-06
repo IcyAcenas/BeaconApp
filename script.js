@@ -585,6 +585,10 @@ async function loadAccountData() {
             return;
         }
         const report = { id: data.id || docSnapshot.id, ...data };
+        const localReport = byId.get(String(report.id));
+        if (!report.photoUrl && localReport?.photoUrl?.startsWith('data:')) {
+            report.photoUrl = localReport.photoUrl;
+        }
         byId.set(String(report.id), report);
         remoteReportIds.add(String(report.id));
     });
@@ -635,6 +639,10 @@ function startHazardReportsListener() {
                     return;
                 }
                 const report = { ...data, id: data.id || docSnapshot.id };
+                const localReport = reportsById.get(String(report.id));
+                if (!report.photoUrl && localReport?.photoUrl?.startsWith('data:')) {
+                    report.photoUrl = localReport.photoUrl;
+                }
                 reportsById.set(String(report.id), report);
             });
             hazardReports.splice(0, hazardReports.length, ...reportsById.values());
@@ -680,18 +688,26 @@ async function saveHazardReport(report, isDefaultHazard = false) {
     if (!firebaseClient || !firebaseUser) return;
     const dbSdk = firebaseClient.dbSdk;
     const recordId = String(report.id);
+    let photoUploaded = true;
     const record = isDefaultHazard ? { isDefaultHazard: true, id: recordId, hazardKey: report.hazardKey,
         status: report.status, resolvedAt: report.resolvedAt || '', isHidden: !!report.isHidden, updatedAt: dbSdk.serverTimestamp() }
         : { ...report, id: recordId, reporterUid: report.reporterUid || firebaseUser.uid,
             updatedAt: dbSdk.serverTimestamp() };
     if (!isDefaultHazard && typeof report.photoUrl === 'string' && report.photoUrl.startsWith('data:')) {
-        const photoRef = firebaseClient.storageSdk.ref(firebaseClient.storage, `hazardPhotos/${firebaseUser.uid}/${recordId}`);
-        const uploaded = await firebaseClient.storageSdk.uploadString(photoRef, report.photoUrl, 'data_url');
-        record.photoUrl = await firebaseClient.storageSdk.getDownloadURL(uploaded.ref);
-        report.photoUrl = record.photoUrl;
+        try {
+            const photoRef = firebaseClient.storageSdk.ref(firebaseClient.storage, `hazardPhotos/${firebaseUser.uid}/${recordId}`);
+            const uploaded = await firebaseClient.storageSdk.uploadString(photoRef, report.photoUrl, 'data_url');
+            record.photoUrl = await firebaseClient.storageSdk.getDownloadURL(uploaded.ref);
+            report.photoUrl = record.photoUrl;
+        } catch (error) {
+            console.warn('Could not upload report photo; syncing report details without it:', error);
+            record.photoUrl = '';
+            photoUploaded = false;
+        }
     }
     await dbSdk.setDoc(dbSdk.doc(firebaseClient.db, 'hazardReports', recordId), record, { merge: true });
     saveLocalAppData();
+    return { photoUploaded };
 }    
 
 let isEditingSettings = false;
@@ -1378,7 +1394,7 @@ function setDefaultImages() {
     const logo = document.querySelector('.beaconlogo img');
 
     if (logo) {
-        logo.src = 'beacon-logo-new.jpg';
+        logo.src = 'images/beacon-logo.png';
         logo.alt = 'Beacon Road Safety Intelligence Network';
     }
 
@@ -1586,7 +1602,7 @@ function useRouteGpsOrigin(silentFallback = false) {
             routeState.originCoords = fallbackCoords;
             routeOriginInput.value = 'Divisoria, Cagayan de Oro City';
         },
-        { enableHighAccuracy: true, timeout: 6000 }
+        { enableHighAccuracy: true, timeout: 20000, maximumAge: 15000 }
     );
 }
 
@@ -2165,11 +2181,16 @@ function useCurrentLocation() {
             const address = await reverseGeocodeCdo(coords[0], coords[1]);
             hazardLocationInput.value = address || `${coords[0].toFixed(5)}, ${coords[1].toFixed(5)}`;
         },
-        () => {
+        (error) => {
             currentLocationBtnText.textContent = 'Use Current Location';
-            window.alert('Unable to access your GPS location. Please allow location permission, tap the map directly, or search below.');
+            const message = error.code === 1
+                ? 'Location permission is denied. Allow Beacon to use your location in Android Settings, then try again.'
+                : error.code === 3
+                    ? 'Could not get a location fix in time. Turn on Location on your phone and try again outdoors.'
+                    : 'Your phone could not determine its location. Check that Location is turned on, or tap the map or search below.';
+            window.alert(message);
         },
-        { enableHighAccuracy: true, timeout: 8000 }
+        { enableHighAccuracy: true, timeout: 20000, maximumAge: 15000 }
     );
 }
 
@@ -3534,26 +3555,41 @@ async function submitHazardReport(event) {
     // The report is already stored on this device at this point. The cloud upload can stall
     // (slow network, Firebase rules, Storage not set up), so never let the form wait on it forever.
     const canUpload = Boolean(firebaseClient && firebaseUser);
-    const uploadPromise = saveHazardReport(report).then(() => 'done', (error) => {
+    const uploadPromise = saveHazardReport(report).then((result) => (
+        result?.photoUploaded === false ? 'without-photo' : 'done'
+    ), (error) => {
         console.error('Could not sync hazard report:', error);
-        return 'failed';
+        return { status: 'failed', error };
     });
     const outcome = await Promise.race([
         uploadPromise,
         new Promise((resolve) => setTimeout(() => resolve('slow'), 10000))
     ]);
 
-    if (!canUpload || outcome === 'failed') {
-        showToast('Report saved on this device, but it could not be uploaded yet. Check your connection.', 'warning', 6500);
+    if (!canUpload || (typeof outcome === 'object' && outcome?.status === 'failed')) {
+        const error = typeof outcome === 'object' ? outcome.error : null;
+        const reason = error?.code || error?.message;
+        showToast(
+            canUpload
+                ? `Report saved on this device, but Firebase could not sync it${reason ? ` (${reason})` : ''}. Check internet access and Firestore rules.`
+                : 'Report saved on this device, but you are not connected to Firebase. Sign in and check internet access to sync it.',
+            'warning',
+            8000
+        );
     } else if (outcome === 'slow') {
         showToast('Report saved on this device. Still uploading in the background…', 'warning', 5000);
         uploadPromise.then((result) => {
             if (result === 'done') {
                 showToast('✓ Report finished uploading. Thank you for keeping others safe!', 'success');
+            } else if (result === 'without-photo') {
+                showToast('Report details were shared, but its photo could not upload. Firebase Storage is needed to share photos.', 'warning', 7000);
             } else {
-                showToast('Upload failed. The report is saved on this device and will retry next time you sign in.', 'warning', 7000);
+                const reason = result.error?.code || result.error?.message;
+                showToast(`Cloud sync failed${reason ? ` (${reason})` : ''}. The report remains on this device.`, 'warning', 8000);
             }
         });
+    } else if (outcome === 'without-photo') {
+        showToast('Report details were shared, but its photo could not upload. Firebase Storage is needed to share photos.', 'warning', 7000);
     } else {
         showToast('✓ Report saved and uploaded. Thank you for keeping others safe!', 'success');
     }
